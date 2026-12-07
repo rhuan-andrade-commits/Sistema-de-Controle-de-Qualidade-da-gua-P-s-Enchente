@@ -1,0 +1,131 @@
+#include <stdio.h>   // biblioteca para entrada e saída (printf, scanf, arquivos)
+#include <stdlib.h>  // biblioteca para usar a função exit()
+
+// struct para guardar os dados lidos pelos sensores em cada coleta
+struct Amostra {
+    char ponto[30];  // nome do ponto/estação de coleta (sem espaços)
+    float ph;        // valor de pH lido pelo sensor
+    float turbidez;  // valor de turbidez em NTU
+    float cloro;     // valor de cloro residual em mg/L
+    float litros;    // volume do reservatório em litros
+    float gotas;     // quantidade de gotas de hipoclorito calculada
+    int status;      // 1 = própria, 2 = precisa clorar, 3 = imprópria
+};
+// função com passagem por referência (usa ponteiros para alterar a struct e os contadores da main)
+void analisar(struct Amostra *a, int *liberadas, int *cloração, int *bloqueadas) {
+    // verifica se pH, turbidez ou excesso de cloro estão fora da faixa segura
+    if (a->ph < 6.0 || a->ph > 9.5 || a->turbidez > 5.0 || a->cloro > 2.0) {
+        a->status = 3;      // define status 3 (imprópria - fecha a válvula)
+        a->gotas = 0;       // não aplica cloro em água barrenta ou fora do padrão
+        (*bloqueadas)++;    // soma 1 no contador de bloqueadas da main
+    }
+    // se pH e turbidez estão bons, verifica se falta cloro na água
+    else if (a->cloro < 0.2) {
+        a->status = 2;              // define status 2 (aciona o dosador de cloro)
+        a->gotas = a->litros * 2.0; // calcula 2 gotas de hipoclorito por litro
+        (*cloração)++;              // soma 1 no contador de cloração da main
+    }
+    // se todos os sensores estão dentro do padrão
+    else {
+        a->status = 1;      // define status 1 (própria - libera a bomba)
+        a->gotas = 0;       // não precisa adicionar cloro
+        (*liberadas)++;     // soma 1 no contador de liberadas da main
+    }
+}
+// função para gravar os dados da amostra em um arquivo texto
+void salvar_arquivo(struct Amostra a) {
+    FILE *arq; // cria o ponteiro para manipular o arquivo
+    arq = fopen("monitoramento.txt", "a"); // abre o arquivo no modo "a" para adicionar no final
+    if (arq == NULL) { // testa se deu erro ao abrir o arquivo
+        printf("Erro ao abrir o arquivo!\n"); // mostra aviso de erro
+        exit(1); // encerra o programa em caso de falha
+    }
+    // escreve os dados da struct dentro do arquivo texto
+    fprintf(arq, "Ponto: %s\n", a.ponto); // grava o nome do ponto
+    fprintf(arq, "pH: %.2f | Turbidez: %.2f NTU | Cloro: %.2f mg/L\n", a.ph, a.turbidez, a.cloro); // grava os sensores
+    fprintf(arq, "Volume: %.1f L\n", a.litros); // grava o volume do tanque
+    if (a.status == 1) { // se status for 1, grava que a bomba foi liberada
+        fprintf(arq, "Status: PRÓPRIA - Bomba de distribuição LIBERADA\n");
+    } else if (a.status == 2) { // se status for 2, grava o acionamento do dosador e as gotas
+        fprintf(arq, "Status: REQUER CLORAÇÃO - Dosador ATIVADO (%.0f gotas)\n", a.gotas);
+    } else { // se status for 3, grava que a válvula foi fechada
+        fprintf(arq, "Status: IMPRÓPRIA - Válvula de entrada FECHADA\n");
+    }
+    fprintf(arq, "----------------------------------------\n"); // linha para separar um registro do outro
+    fclose(arq); // fecha o arquivo para salvar tudo no disco
+    printf("Dados salvos em monitoramento.txt\n"); // confirma a gravação na tela
+}
+// função para ler e mostrar na tela o que já foi salvo no arquivo texto
+void ler_arquivo() {
+    FILE *arq;        // cria o ponteiro para leitura do arquivo
+    char linha[150];  // vetor de char para guardar cada linha lida
+    arq = fopen("monitoramento.txt", "r"); // abre o arquivo no modo "r" (somente leitura)
+    if (arq == NULL) { // verifica se o arquivo ainda não existe
+        printf("\nNenhum registro salvo ainda.\n"); // avisa o usuário
+        return; // sai da função e volta para o menu
+    }
+    printf("\n--- HISTÓRICO DO ARQUIVO ---\n"); // título da listagem
+    while (fgets(linha, 150, arq) != NULL) { // lê linha por linha até o fim do arquivo
+        printf("%s", linha); // imprime a linha lida na tela
+    }
+    fclose(arq); // fecha o arquivo após a leitura
+}
+int main() {
+    struct Amostra atual; // declara a variável do tipo struct Amostra
+    int opção;            // guarda a opção escolhida no menu
+    int liberadas = 0;    // contador de amostras próprias na sessão
+    int cloração = 0;     // contador de amostras que acionaram o dosador
+    int bloqueadas = 0;   // contador de amostras bloqueadas pela válvula
+    do { // repete o menu até o usuário escolher a opção 4
+        printf("\n=== CONTROLE DE QUALIDADE DA ÁGUA PÓS-ENCHENTE ===\n"); // título do menu
+        printf("1 - Registrar leitura dos sensores\n"); // opção 1
+        printf("2 - Ver histórico salvo no arquivo\n"); // opção 2
+        printf("3 - Ver resumo dos acionamentos\n");    // opção 3
+        printf("4 - Sair\n");                           // opção 4
+        printf("Opção: ");                              // pede a escolha
+        scanf("%d", &opção);                            // lê a opção digitada
+        if (opção == 1) { // cadastro e análise de uma nova leitura
+            printf("\nPonto de coleta (sem espaços, ex: Estação1): "); // pede o nome do ponto
+            scanf("%s", atual.ponto); // lê a string sem espacos
+            printf("pH medido: "); // pede o pH
+            scanf("%f", &atual.ph); // lê o pH
+            printf("Turbidez (NTU): "); // pede a turbidez
+            scanf("%f", &atual.turbidez); // lê a turbidez
+            printf("Cloro residual (mg/L): "); // pede o cloro
+            scanf("%f", &atual.cloro); // lê o cloro
+            printf("Volume do reservatório (litros): "); // pede o volume
+            scanf("%f", &atual.litros); // lê o volume
+            // chama a função passando os endereços (&) por referência
+            analisar(&atual, &liberadas, &cloração, &bloqueadas);
+            // mostra na tela a decisão do sistema de controle
+            printf("\n--- RESULTADO ---\n"); // título do resultado
+            if (atual.status == 1) { // caso água própria
+                printf("Situação: PRÓPRIA\n"); // imprime situação
+                printf("Atuador: Bomba de distribuição LIBERADA.\n"); // imprime ação do atuador
+            } else if (atual.status == 2) { // caso falte cloro
+                printf("Situação: REQUER CLORAÇÃO\n"); // imprime situação
+                printf("Atuador: Dosador ATIVADO - aplicar %.0f gotas de hipoclorito.\n", atual.gotas); // imprime dosagem
+            } else { // caso água imprópria
+                printf("Situação: IMPRÓPRIA\n"); // imprime situação
+                printf("Atuador: Válvula de entrada FECHADA (enviar para filtragem).\n"); // imprime ação do atuador
+            }
+            salvar_arquivo(atual); // chama a função que grava no arquivo texto
+        }
+        else if (opção == 2) { // leitura do arquivo
+            ler_arquivo(); // chama a função que lê e imprime o monitoramento.txt
+        }
+        else if (opção == 3) { // mostra os contadores atualizados por referência
+            printf("\n--- RESUMO DA SESSÃO ---\n"); // título do resumo
+            printf("Bomba liberada (próprias): %d\n", liberadas); // imprime total de liberadas
+            printf("Dosador ativado (cloração): %d\n", cloração); // imprime total de cloração
+            printf("Válvula fechada (impróprias): %d\n", bloqueadas); // imprime total de bloqueadas
+        }
+        else if (opção == 4) { // opção de sair
+            printf("\nEncerrando o programa...\n"); // mensagem final
+        }
+        else { // caso digite um número que não existe no menu
+            printf("\nOpção inválida!\n"); // avisa que a opção está errada
+        }
+    } while (opção != 4); // continua no laço enquanto a opção for diferente de 4
+    return 0; // encerra a função main indicando sucesso
+}
